@@ -1,0 +1,38 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+canvas {
+  position: fixed;
+  width: 100vw;
+  height: 100vh;
+  top: 0;
+  left: 0;
+}
+body {
+  min-height: 100vh;
+  color: white;
+}
+
+.level-indicator {
+  position: absolute;
+  z-index: 2;
+  top: 1rem;
+  left: 1rem;
+  font-family: sans-serif;
+  font-size: 1.5rem;
+  width: 95vw;
+  text-align: center;
+}
+
+.instruction {
+  position: absolute;
+  z-index: 2;
+  bottom: 1rem;
+  left: 1rem;
+  font-family: sans-serif;
+  font-size: 1.5rem;
+  width: 95vw;
+  text-align: center;
+}
