@@ -3,8 +3,15 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import * as CANNON from "cannon-es";
 import { generateRandomMaze, leftMaze } from "./mazeArray";
 import gsap from "gsap";
+import { makeWalkTexture } from "./walkSheet.js";
 
-const sizes = { width: window.innerWidth, height: window.innerHeight };
+let hasStarted = false;
+
+export function startGame(fuzzy) {
+  if (hasStarted) return;
+  hasStarted = true;
+
+  const sizes = { width: window.innerWidth, height: window.innerHeight };
 
 // SCENE
 const scene = new THREE.Scene();
@@ -44,6 +51,9 @@ const camera = new THREE.PerspectiveCamera(
   300,
 );
 camera.position.set(0, 15, 0);
+// Stable up-axis for top-down billboards (default (0,1,0) is parallel
+// to the look direction and makes Sprites flicker/collapse).
+camera.up.set(0, 0, -1);
 
 scene.add(camera);
 
@@ -69,8 +79,9 @@ const textureLoader = new THREE.TextureLoader();
 // WALL
 const wallPrimary = textureLoader.load("/textures/brick.png");
 
-// BALL TEXTURE
-const ballTexture = textureLoader.load("/textures/ball.png");
+// BALL TEXTURE — use the selected fuzzy's image as the 3D sphere texture
+const ballTexture = textureLoader.load(fuzzy.file);
+ballTexture.colorSpace = THREE.SRGBColorSpace;
 
 // FLOOR TEXTEURE
 const floorTexture = textureLoader.load("/textures/concrete.png");
@@ -104,21 +115,51 @@ floorBody.position.y = -wallHeight / 2;
 floorBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
 world.addBody(floorBody);
 
-// SPHERE
-const ballGeometry = new THREE.SphereGeometry(0.3, 32, 16);
-const ballMaterial = new THREE.MeshStandardMaterial({
-  map: ballTexture,
-});
-const ball = new THREE.Mesh(ballGeometry, ballMaterial);
-scene.add(ball);
+// CHARACTER — billboard sprite that walks (no rolling)
+// Starts as the plain PFP, then upgrades to a procedural walk-cycle sheet
+// (head + torso + animated legs) once it finishes generating.
+const characterRadius = 0.32;
+const characterWidth = 0.55;
+let characterHeight = 0.55;
 
-const ballShape = new CANNON.Sphere(0.3);
+const characterMaterial = new THREE.SpriteMaterial({
+  map: ballTexture,
+  transparent: true,
+  depthWrite: false,
+  depthTest: false, // always draw above the maze walls
+});
+const character = new THREE.Sprite(characterMaterial);
+character.scale.set(characterWidth, characterHeight, 1);
+character.center.set(0.5, 0.5);
+character.renderOrder = 999;
+scene.add(character);
+
+// Async: build the walk sheet from the chosen PFP and swap it in.
+let walk = null;
+makeWalkTexture(fuzzy.file)
+  .then((w) => {
+    walk = w;
+    characterHeight = characterWidth / w.aspect; // keep proper proportions
+    // Anchor the sprite at its feet so the character "stands" on the floor
+    character.center.set(0.5, 0);
+    characterMaterial.map = w.texture;
+    characterMaterial.needsUpdate = true;
+    character.scale.set(characterWidth, characterHeight, 1);
+  })
+  .catch((err) => console.warn("walk sheet failed:", err));
+
+// Physics body — sphere sized to the visible character footprint, rotation locked
+const ballShape = new CANNON.Sphere(characterRadius);
 const ballBody = new CANNON.Body({
   mass: 1,
   shape: ballShape,
   position: new CANNON.Vec3(1, 0, 11.5),
   material: defaultMaterial,
+  linearDamping: 0,
+  angularDamping: 1,
+  fixedRotation: true,
 });
+ballBody.updateMassProperties();
 
 world.addBody(ballBody);
 
@@ -175,9 +216,9 @@ const keys = {
   right: false,
 };
 
-const highestSpeed = 5;
-const lowestSpeed = -5;
-const addedSpeed = 0.2;
+const highestSpeed = 22;
+const lowestSpeed = -22;
+const addedSpeed = 3.5;
 
 function updateMovement() {
   if (keys.forward && ballBody.velocity.z > lowestSpeed) {
@@ -242,6 +283,7 @@ const clock = new THREE.Clock();
 let oldElapsedTime = 0;
 
 let previousBallPosition = ballBody.position.clone();
+let walkPhase = 0;
 
 let level = 1;
 
@@ -271,28 +313,44 @@ const tick = () => {
   oldElapsedTime = elapsedTime;
 
   updateMovement();
-  // Update physics
-  world.step(1 / 60, deltaTime, 3);
-  ball.position.copy(ballBody.position);
+  // Update physics — more substeps so fast motion can't tunnel through walls
+  world.step(1 / 120, deltaTime, 10);
 
   if (ballBody.position.x > 13 || ballBody.position.z < 0) {
     pointLight.intensity = 0;
     init();
   }
 
-  // --- Rolling rotation ---
-  const deltaPos = new THREE.Vector3().subVectors(
-    ball.position,
-    previousBallPosition,
-  );
-  const distance = deltaPos.length();
-  if (distance > 0.001) {
-    const axis = new THREE.Vector3(-deltaPos.z, 0, deltaPos.x).normalize();
-    const angle = distance / 0.4;
-    ball.rotateOnWorldAxis(axis, -angle);
-  }
-  previousBallPosition.copy(ball.position);
+  // --- Walking animation ---
+  const speed = Math.hypot(ballBody.velocity.x, ballBody.velocity.z);
+  const isWalking = speed > 0.4;
+  if (isWalking) walkPhase += deltaTime * (6 + speed * 0.9);
 
+  // Cycle through the procedural walk-sheet frames
+  if (walk) {
+    const frame = Math.floor((walkPhase / (Math.PI * 2)) * walk.frames);
+    walk.setFrame(frame);
+  }
+
+  // Tiny vertical bounce when walking + idle micro-sway
+  const bob = isWalking ? Math.abs(Math.sin(walkPhase)) * 0.04 : 0;
+  const idleSway = walk
+    ? 0
+    : isWalking
+      ? Math.sin(walkPhase) * 0.1
+      : 0; // fallback wobble before walk sheet loads
+
+  // Lift the sprite above the wall tops so it never appears to clip into them.
+  // (Combined with depthTest: false on the material, the character is always
+  // drawn cleanly on top of the maze geometry.)
+  const spriteY = wallHeight / 2 + 0.2 + bob;
+
+  character.position.set(ballBody.position.x, spriteY, ballBody.position.z);
+  character.material.rotation = idleSway;
+
+  previousBallPosition.copy(ballBody.position);
+
+  // --- Top-down camera (original orientation) ---
   camera.position.set(
     ballBody.position.x,
     ballBody.position.y + 3,
@@ -313,10 +371,17 @@ const tick = () => {
 
 tick();
 
-window.addEventListener("resize", () => {
-  sizes.width = window.innerWidth;
-  sizes.height = window.innerHeight;
-  camera.aspect = sizes.width / sizes.height;
-  camera.updateProjectionMatrix();
-  renderer.setSize(sizes.width, sizes.height);
-});
+  // Update on-screen instruction with chosen fuzzy name
+  const instructionEl = document.querySelector(".instruction");
+  if (instructionEl) {
+    instructionEl.textContent = `Playing as ${fuzzy.name} — use arrow keys to escape`;
+  }
+
+  window.addEventListener("resize", () => {
+    sizes.width = window.innerWidth;
+    sizes.height = window.innerHeight;
+    camera.aspect = sizes.width / sizes.height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(sizes.width, sizes.height);
+  });
+}

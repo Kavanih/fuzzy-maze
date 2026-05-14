@@ -3,13 +3,63 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="style.css" />
-    <title>Maze Project</title>
+    <title>Fuzzy Beards: Maze Escape</title>
   </head>
   <body>
-    <div class="level-indicator">Level 1</div>
-    <div class="instruction">Use your control keys to control the ball</div>
+    <!-- Intro / Character Selection Overlay -->
+    <div id="intro" class="intro">
+      <div class="intro__bg">
+        <div class="intro__orb intro__orb--a"></div>
+        <div class="intro__orb intro__orb--b"></div>
+        <div class="intro__orb intro__orb--c"></div>
+        <div class="intro__noise"></div>
+      </div>
 
-    <script type="module" src="./maze.js"></script>
+      <!-- Step 1: Typed message -->
+      <section class="intro__stage" data-stage="message">
+        <div class="intro__card">
+          <div class="intro__eyebrow">
+            <span class="intro__dot"></span>
+            FUZZY MAZE &middot; CHAPTER&nbsp;1
+          </div>
+          <h1 class="intro__title">
+            <span class="intro__typed"></span><span class="intro__caret">▍</span>
+          </h1>
+          <div class="intro__cta-wrap">
+            <button class="intro__cta" type="button" hidden>
+              <span>Begin Rescue</span>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4 10h12m-4-4 4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 2: Character grid -->
+      <section class="intro__stage" data-stage="select" hidden>
+        <div class="intro__eyebrow intro__eyebrow--center">
+          <span class="intro__dot"></span>
+          PICK YOUR HERO
+        </div>
+        <h2 class="intro__subtitle">Choose a beard to lead the escape</h2>
+        <p class="intro__lede">Four legendary fuzzies are trapped. Only one of them is you.</p>
+        <div class="fuzzy-grid"></div>
+        <p class="intro__hint">↑ ↓ ← →  arrow keys once you're in</p>
+      </section>
+    </div>
+
+    <!-- Game UI (hidden until selection is made) -->
+    <div class="level-indicator" hidden>Level 1</div>
+    <div class="instruction" hidden>Use your control keys to control the ball</div>
+
+    <script type="module" src="./intro.js"></script>
   </body>
 </html>
